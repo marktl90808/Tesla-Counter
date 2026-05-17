@@ -264,6 +264,7 @@
 				GCC_OPTIMIZATION_LEVEL = 0;
 				INFOPLIST_FILE = "Tesla-Counter-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app requires microphone access so you can record custom tap sounds.";
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleLightContent;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.codedbymtl.Tesla-Counter";
@@ -280,6 +281,7 @@
 				DEVELOPMENT_TEAM = 7WXM4K4T3Z;
 				INFOPLIST_FILE = "Tesla-Counter-Info.plist";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.entertainment";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "This app requires microphone access so you can record custom tap sounds.";
 				INFOPLIST_KEY_UIStatusBarStyle = UIStatusBarStyleLightContent;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.codedbymtl.Tesla-Counter";

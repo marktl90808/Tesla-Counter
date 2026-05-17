@@ -2,7 +2,7 @@
 //  ContentView.swift
 //  Tesla Counter
 //
-//  FINAL VERSION — SAFE RECORDING + SOUNDENGINE + CLEAN UI
+//  FINAL VERSION — LOCKED LAYOUT + BULLETPROOF STORAGE
 //
 
 import SwiftUI
@@ -30,17 +30,19 @@ struct ContentView: View {
         ? 25
         : UserDefaults.standard.integer(forKey: "CelebrationMultiple")
 
-    // MARK: - Custom Sounds
-    @State private var customSoundURL: URL?
-    @State private var customSoundName: String = ""
-    @State private var customCTSoundURL: URL?
-    @State private var customCTSoundName: String = ""
+    // MARK: - SYSTEM STORAGE (Managed completely by SwiftUI ecosystem)
+    @AppStorage("CustomSoundName") private var customSoundName: String = ""
+    @AppStorage("CustomCTSoundName") private var customCTSoundName: String = ""
+    
+    @State private var isCustomTeslaAvailable = false
+    @State private var isCustomCTAvailable = false
 
     @State private var audioRecorder: AVAudioRecorder?
     @State private var ctAudioRecorder: AVAudioRecorder?
     @State private var isRecording = false
     @State private var isCTRecording = false
 
+    @State private var customAudioPlayer: AVAudioPlayer?
     @State private var speechSynthesizer = AVSpeechSynthesizer()
 
     // MARK: - Haptics
@@ -53,22 +55,21 @@ struct ContentView: View {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
-    // MARK: - Bookmark Save/Load
-    private func saveBookmark(for url: URL?, key: String) {
-        if let url = url, let bookmark = try? url.bookmarkData() {
-            UserDefaults.standard.set(bookmark, forKey: key)
-        }
+    private func getTeslaURL() -> URL {
+        documentsDirectory().appendingPathComponent("teslaCustom.m4a")
     }
 
-    private func loadBookmark(key: String) -> URL? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
-        var stale = false
-        return try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &stale)
+    private func getCTURL() -> URL {
+        documentsDirectory().appendingPathComponent("cybertruckCustom.m4a")
+    }
+
+    private func updateFileAvailability() {
+        isCustomTeslaAvailable = FileManager.default.fileExists(atPath: getTeslaURL().path)
+        isCustomCTAvailable = FileManager.default.fileExists(atPath: getCTURL().path)
     }
 
     // MARK: - SAFE RECORDING LOGIC
     private func beginRecording(isCT: Bool = false) {
-
         let permissionHandler: (Bool) -> Void = { granted in
             DispatchQueue.main.async {
                 guard granted else { return }
@@ -78,10 +79,8 @@ struct ContentView: View {
                     try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
                     try session.setActive(true)
 
-                    let filename = isCT ? "cybertruckCustom.m4a" : "teslaCustom.m4a"
-                    let url = documentsDirectory().appendingPathComponent(filename)
+                    let url = isCT ? getCTURL() : getTeslaURL()
 
-                    // SAFETY: Delete old file first
                     if FileManager.default.fileExists(atPath: url.path) {
                         try? FileManager.default.removeItem(at: url)
                     }
@@ -95,27 +94,17 @@ struct ContentView: View {
 
                     if isCT {
                         ctAudioRecorder = try AVAudioRecorder(url: url, settings: settings)
-
-                        guard ctAudioRecorder?.prepareToRecord() == true else {
-                            print("❌ CT prepareToRecord failed")
-                            return
-                        }
-
+                        guard ctAudioRecorder?.prepareToRecord() == true else { return }
                         ctAudioRecorder?.record()
                         isCTRecording = true
-
                     } else {
                         audioRecorder = try AVAudioRecorder(url: url, settings: settings)
-
-                        guard audioRecorder?.prepareToRecord() == true else {
-                            print("❌ Tesla prepareToRecord failed")
-                            return
-                        }
-
+                        guard audioRecorder?.prepareToRecord() == true else { return }
                         audioRecorder?.record()
                         isRecording = true
                     }
 
+                    updateFileAvailability()
                 } catch {
                     print("❌ Recording failed: \(error)")
                 }
@@ -130,61 +119,48 @@ struct ContentView: View {
     }
 
     private func stopRecording(isCT: Bool = false, name: String?) {
-
         let recorder = isCT ? ctAudioRecorder : audioRecorder
         recorder?.stop()
 
-        guard let url = recorder?.url else {
-            print("❌ No recorder URL")
-            return
-        }
+        guard let url = recorder?.url else { return }
 
-        // SAFETY: Validate file size
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
-
         guard fileSize > 500 else {
-            print("❌ Recording failed: file too small or empty")
+            print("❌ Recording too small")
             return
         }
 
-        // Update state
-        if isCT {
-            isCTRecording = false
-            customCTSoundURL = url
-            customCTSoundName = "cybertruckCustom.m4a"
-
-            saveBookmark(for: url, key: "CustomCTSoundURL")
-            UserDefaults.standard.set(customCTSoundName, forKey: "CustomCTSoundName")
-
-            // SAFETY: Delay registration
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                SoundEngine.shared.registerCustomSound(name: customCTSoundName, url: url)
+        DispatchQueue.main.async {
+            if isCT {
+                self.isCTRecording = false
+                self.customCTSoundName = "Custom Cybertruck Recording"
+                self.ctAudioRecorder = nil
+            } else {
+                self.isRecording = false
+                self.customSoundName = "Custom Tesla Recording"
+                self.audioRecorder = nil
             }
-
-            ctAudioRecorder = nil
-
-        } else {
-            isRecording = false
-            customSoundURL = url
-            customSoundName = "teslaCustom.m4a"
-
-            saveBookmark(for: url, key: "CustomSoundURL")
-            UserDefaults.standard.set(customSoundName, forKey: "CustomSoundName")
-
+            
+            // Allow thread to finish writing before evaluating presence flags
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                SoundEngine.shared.registerCustomSound(name: customSoundName, url: url)
+                self.updateFileAvailability()
             }
-
-            audioRecorder = nil
         }
     }
 
     // MARK: - Sound Playback
     private func playCustomOrDefault() {
         guard iSoundOn else { return }
+        let url = getTeslaURL()
 
-        if !customSoundName.isEmpty {
-            SoundEngine.shared.play(customSoundName)
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                customAudioPlayer = try AVAudioPlayer(contentsOf: url)
+                customAudioPlayer?.play()
+            } catch {
+                let sound = viewModel.t.isMultiple(of: celebrationMultiple) ? "tada" : "Tesla"
+                SoundEngine.shared.play(sound)
+            }
         } else {
             let sound = viewModel.t.isMultiple(of: celebrationMultiple) ? "tada" : "Tesla"
             SoundEngine.shared.play(sound)
@@ -193,17 +169,21 @@ struct ContentView: View {
 
     private func playCustomCTOrDefault() {
         guard iSoundOn else { return }
+        let url = getCTURL()
 
-        if !customCTSoundName.isEmpty {
-            SoundEngine.shared.play(customCTSoundName)
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                customAudioPlayer = try AVAudioPlayer(contentsOf: url)
+                customAudioPlayer?.play()
+            } catch {
+                SoundEngine.shared.play("Cybertruck")
+            }
         } else {
             SoundEngine.shared.play("Cybertruck")
         }
     }
-
-    // MARK: - Tap Handling
+    
     private func handleTeslaTap() {
-
         if hapticsOn {
             if viewModel.t.isMultiple(of: celebrationMultiple) {
                 notifyHaptic.notificationOccurred(.success)
@@ -211,7 +191,6 @@ struct ContentView: View {
                 heavyHaptic.impactOccurred(intensity: 1.0)
             }
         }
-
         viewModel.incrementCountForToday()
         playCustomOrDefault()
         currentImageIndex = (currentImageIndex + 1) % 19
@@ -222,13 +201,19 @@ struct ContentView: View {
         ZStack {
             NavigationStack {
                 VStack(spacing: 8) {
-    // MARK: Main Content • Logo + Tesla Image + CT Image
-
+                    
+                    // TOP ROW: Custom logo size cluster layout (No Spacer below)
                     Image("teslaLogo")
                         .resizable()
                         .aspectRatio(contentMode: .fit)
-                        .onTapGesture { showPreferences = true }
+                        .frame(maxHeight: 80)
+                        .padding(.top, 10)
+                        .onTapGesture {
+                            updateFileAvailability()
+                            showPreferences = true
+                        }
 
+                    // MIDDLE MAIN CONTENT: Center view layout container
                     Image("tc.\(currentImageIndex)")
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -237,72 +222,71 @@ struct ContentView: View {
 
 //                    Spacer()
 
-                    // NEW BIGGER CYBERTRUCK IMAGE
-                    Image("ct")
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 260)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            if hapticsOn { heavyHaptic.impactOccurred(intensity: 1.0) }
-                            viewModel.incrementCTForToday()
-                            playCustomCTOrDefault()
-                        }
+                    // BOTTOM CONTENT: Locked layout footer elements
+                    VStack(spacing: 12) {
+                        Image("ct")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 260)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if hapticsOn { heavyHaptic.impactOccurred(intensity: 1.0) }
+                                viewModel.incrementCTForToday()
+                                playCustomCTOrDefault()
+                            }
 
-//                    Spacer()
-// MARK: Footer Texts, counts, Oops buttons, and History Link
-                    HStack {
-                        Spacer()
-                        VStack(spacing: 6) {
-                            Text("Teslas: \(viewModel.t)")
-                                .foregroundColor(.red)
-                                .onTapGesture {
-                                    if hapticsOn { lightHaptic.impactOccurred() }
-                                    if iSoundOn { SoundEngine.shared.play("ding") }
-                                    viewModel.saveCounts()
-                                    showAlert = true
-                                }
-
-                            Text("Oops")
-                                .foregroundColor(.red)
-                                .onTapGesture {
-                                    if hapticsOn { heavyHaptic.impactOccurred(intensity: 1.0) }
-                                    if iSoundOn { SoundEngine.shared.play("oops") }
-                                    viewModel.decrementCountForToday()
-                                }
-                        }
-
-                        Spacer()
-
-                        VStack(spacing: 6) {
-                            Text("CT: \(viewModel.ct)")
-                                .foregroundColor(.green)
-
-                            Text("Oops CT")
-                                .foregroundColor(.red)
-                                .onTapGesture {
-                                    if hapticsOn { heavyHaptic.impactOccurred(intensity: 1.0) }
-
-                                    if iSoundOn {
-                                        let u = AVSpeechUtterance(string: "My mistake, not a Cybertruck!")
-                                        u.voice = AVSpeechSynthesisVoice(language: "en-US")
-                                        u.rate = 0.5
-                                        speechSynthesizer.speak(u)
+                        HStack {
+                            Spacer()
+                            VStack(spacing: 6) {
+                                Text("Teslas: \(viewModel.t)")
+                                    .foregroundColor(.red)
+                                    .onTapGesture {
+                                        if hapticsOn { lightHaptic.impactOccurred() }
+                                        if iSoundOn { SoundEngine.shared.play("ding") }
+                                        viewModel.saveCounts()
+                                        showAlert = true
                                     }
 
-                                    viewModel.decrementCTCountForToday()
-                                }
+                                Text("Oops")
+                                    .foregroundColor(.red)
+                                    .onTapGesture {
+                                        if hapticsOn { heavyHaptic.impactOccurred(intensity: 1.0) }
+                                        if iSoundOn { SoundEngine.shared.play("oops") }
+                                        viewModel.decrementCountForToday()
+                                    }
+                            }
+
+                            Spacer()
+
+                            VStack(spacing: 6) {
+                                Text("CT: \(viewModel.ct)")
+                                    .foregroundColor(.green)
+
+                                Text("Oops CT")
+                                    .foregroundColor(.red)
+                                    .onTapGesture {
+                                        if hapticsOn { heavyHaptic.impactOccurred(intensity: 1.0) }
+                                        if iSoundOn {
+                                            let u = AVSpeechUtterance(string: "My mistake, not a Cybertruck!")
+                                            u.voice = AVSpeechSynthesisVoice(language: "en-US")
+                                            u.rate = 0.5
+                                            speechSynthesizer.speak(u)
+                                        }
+                                        viewModel.decrementCTCountForToday()
+                                    }
+                            }
+
+                            Spacer()
+
+                            NavigationLink("History") {
+                                CountHistoryView(viewModel: viewModel)
+                            }
+                            .foregroundColor(.blue)
+
+                            Spacer()
                         }
-
-                        Spacer()
-
-                        NavigationLink("History") {
-                            CountHistoryView(viewModel: viewModel)
-                        }
-                        .foregroundColor(.blue)
-
-                        Spacer()
                     }
+                    .padding(.bottom, 4)
                 }
                 .alert("Success", isPresented: $showAlert) {
                     Button("OK") { }
@@ -323,21 +307,8 @@ struct ContentView: View {
         }
         .onAppear {
             viewModel.loadCounts()
-
             celebrationMultiple = UserDefaults.standard.integer(forKey: "CelebrationMultiple")
-
-            customSoundURL = loadBookmark(key: "CustomSoundURL")
-            customSoundName = UserDefaults.standard.string(forKey: "CustomSoundName") ?? ""
-
-            customCTSoundURL = loadBookmark(key: "CustomCTSoundURL")
-            customCTSoundName = UserDefaults.standard.string(forKey: "CustomCTSoundName") ?? ""
-
-            if let url = customSoundURL {
-                SoundEngine.shared.registerCustomSound(name: customSoundName, url: url)
-            }
-            if let url = customCTSoundURL {
-                SoundEngine.shared.registerCustomSound(name: customCTSoundName, url: url)
-            }
+            updateFileAvailability()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 withAnimation(.easeInOut(duration: 0.4)) {
@@ -351,14 +322,13 @@ struct ContentView: View {
     private var preferencesSheet: some View {
         NavigationStack {
             Form {
-
                 Section("Toggles") {
                     Toggle("Sound", isOn: $iSoundOn)
                     Toggle("Haptics", isOn: $hapticsOn)
                 }
 
                 Section("Custom Tesla Sound") {
-                    if !customSoundName.isEmpty {
+                    if isCustomTeslaAvailable && !customSoundName.isEmpty {
                         HStack {
                             Text("Current:")
                             Spacer()
@@ -371,29 +341,29 @@ struct ContentView: View {
                     HStack(spacing: 16) {
                         Button(isRecording ? "Stop Recording" : "Record") {
                             if isRecording {
-                                stopRecording(name: customSoundName)
+                                stopRecording(isCT: false, name: customSoundName)
                             } else {
                                 beginRecording()
                             }
                         }
                         .buttonStyle(.borderedProminent)
 
-                        if customSoundURL != nil {
+                        if isCustomTeslaAvailable {
                             Button("Play") {
-                                if iSoundOn { SoundEngine.shared.play(customSoundName) }
+                                playCustomOrDefault()
                             }
                             Button("Remove", role: .destructive) {
-                                customSoundURL = nil
-                                customSoundName = ""
-                                UserDefaults.standard.removeObject(forKey: "CustomSoundURL")
-                                UserDefaults.standard.removeObject(forKey: "CustomSoundName")
+                                let url = getTeslaURL()
+                                try? FileManager.default.removeItem(at: url)
+                                customSoundName = "" // Handled safely here instead
+                                updateFileAvailability()
                             }
                         }
                     }
                 }
 
                 Section("Custom Cybertruck Sound") {
-                    if !customCTSoundName.isEmpty {
+                    if isCustomCTAvailable && !customCTSoundName.isEmpty {
                         HStack {
                             Text("Current:")
                             Spacer()
@@ -413,22 +383,22 @@ struct ContentView: View {
                         }
                         .buttonStyle(.borderedProminent)
 
-                        if customCTSoundURL != nil {
+                        if isCustomCTAvailable {
                             Button("Play") {
-                                if iSoundOn { SoundEngine.shared.play(customCTSoundName) }
+                                playCustomCTOrDefault()
                             }
                             Button("Remove", role: .destructive) {
-                                customCTSoundURL = nil
-                                customCTSoundName = ""
-                                UserDefaults.standard.removeObject(forKey: "CustomCTSoundURL")
-                                UserDefaults.standard.removeObject(forKey: "CustomCTSoundName")
+                                let url = getCTURL()
+                                try? FileManager.default.removeItem(at: url)
+                                customCTSoundName = "" // Handled safely here instead
+                                updateFileAvailability()
                             }
                         }
                     }
                 }
-// MARK: sheet action showing Celebration count Override & explanation & Preferences close button
-                Section("Override Quantity") {
-                    Stepper(value: $celebrationMultiple, in: 1...500) {
+
+                Section("Change Celebration @ CountMultiple") {
+                    Stepper(value: $celebrationMultiple, in: 1...100) {
                         HStack {
                             Text("Celebrate every")
                             Spacer()
@@ -437,7 +407,7 @@ struct ContentView: View {
                                 .foregroundColor(.secondary)
                         }
                     }
-                    Text("When Teslas reach a multiple of this number, 'tada' plays.")
+                    Text("When count for Teslas reach a multiple of this number, 'tada' plays.")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                 }
@@ -452,21 +422,10 @@ struct ContentView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         UserDefaults.standard.set(celebrationMultiple, forKey: "CelebrationMultiple")
-                        saveBookmark(for: customSoundURL, key: "CustomSoundURL")
-                        UserDefaults.standard.set(customSoundName, forKey: "CustomSoundName")
-                        saveBookmark(for: customCTSoundURL, key: "CustomCTSoundURL")
-                        UserDefaults.standard.set(customCTSoundName, forKey: "CustomCTSoundName")
                         showPreferences = false
                     }
                 }
             }
         }
-    }
-}
-
-// MARK: - Preview
-struct ContentView_Previews: PreviewProvider {
-    static var previews: some View {
-        ContentView()
     }
 }
