@@ -220,7 +220,7 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity)
                         .onTapGesture { handleTeslaTap() }
 
-//                    Spacer()
+                    Spacer()
 
                     // BOTTOM CONTENT: Locked layout footer elements
                     VStack(spacing: 12) {
