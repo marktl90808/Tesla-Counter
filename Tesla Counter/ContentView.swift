@@ -200,14 +200,14 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             NavigationStack {
-                VStack(spacing: 8) {
+                VStack(spacing: -8) {
                     
                     // TOP ROW: Custom logo size cluster layout (No Spacer below)
                     Image("teslaLogo")
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxHeight: 80)
-                        .padding(.top, 10)
+                        .padding(.top, -10)
                         .onTapGesture {
                             updateFileAvailability()
                             showPreferences = true
@@ -223,7 +223,7 @@ struct ContentView: View {
                     Spacer()
 
                     // BOTTOM CONTENT: Locked layout footer elements
-                    VStack(spacing: 12) {
+                    VStack(spacing: -8) {
                         Image("ct")
                             .resizable()
                             .scaledToFit()
@@ -239,7 +239,7 @@ struct ContentView: View {
                             Spacer()
                             VStack(spacing: 6) {
                                 Text("Teslas: \(viewModel.t)")
-                                    .foregroundColor(.red)
+                                    .foregroundColor(.green)
                                     .onTapGesture {
                                         if hapticsOn { lightHaptic.impactOccurred() }
                                         if iSoundOn { SoundEngine.shared.play("ding") }
@@ -286,7 +286,7 @@ struct ContentView: View {
                             Spacer()
                         }
                     }
-                    .padding(.bottom, 4)
+                    .padding()
                 }
                 .alert("Success", isPresented: $showAlert) {
                     Button("OK") { }
